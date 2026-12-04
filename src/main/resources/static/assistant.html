@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<!--
+  The AI assistant page: http://localhost:8080/assistant.html
+  Plain HTML + CSS + JavaScript, no build step: Spring Boot serves every file in src/main/resources/static.
+
+  What it does:
+    1. Logs in (registers first if needed) to get a JWT.
+    2. Dashboard: GET /api/goals and /api/funds with the JWT, then draws summary cards and a progress chart.
+    3. Chat: POST /api/ai/ask with the question. The answer comes back with "toolsUsed", the MCP tools the
+       model called, and the "How it works" strip lights up each step of the trip.
+-->
+<!-- © 2026 AnnInTech. All rights reserved. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goals &amp; Funds AI</title>
+  <style>
+    :root {
+      --bg1: #0f0c29; --bg2: #302b63; --bg3: #24243e;
+      --glass: rgba(255,255,255,.08); --glass-border: rgba(255,255,255,.16);
+      --text: #f5f3ff; --muted: #b8b5d6;
+      --pink: #ff5fa2; --violet: #8b5cf6; --cyan: #22d3ee; --lime: #a3e635; --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; color: var(--text);
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 15% 20%, rgba(139,92,246,.45), transparent 40%),
+                  radial-gradient(circle at 85% 10%, rgba(34,211,238,.35), transparent 40%),
+                  radial-gradient(circle at 70% 90%, rgba(255,95,162,.35), transparent 45%),
+                  linear-gradient(135deg, var(--bg1), var(--bg2), var(--bg3));
+      background-attachment: fixed;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 48px; }
+
+    /* ---------- header ---------- */
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo {
+      width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; font-size: 26px;
+      background: conic-gradient(from 200deg, var(--pink), var(--violet), var(--cyan), var(--lime), var(--pink));
+      box-shadow: 0 8px 30px rgba(139,92,246,.55); animation: spin 12s linear infinite;
+    }
+    .logo span { animation: spin 12s linear infinite reverse; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    h1 { margin: 0; font-size: 1.7rem; letter-spacing: -.02em; }
+    h1 .grad { background: linear-gradient(90deg, var(--pink), var(--amber), var(--cyan));
+               -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .sub { color: var(--muted); font-size: .9rem; margin-top: 2px; }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill { padding: 7px 12px; border-radius: 999px; font-size: .8rem; background: var(--glass);
+            border: 1px solid var(--glass-border); display: flex; align-items: center; gap: 7px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 10px var(--lime); }
+    .dot.off { background: #f87171; box-shadow: 0 0 10px #f87171; }
+
+    .glass { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 22px;
+             backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+             box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+
+    /* ---------- stat cards ---------- */
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 26px 0 20px; }
+    .stat { padding: 18px 20px; position: relative; overflow: hidden; }
+    .stat::after { content: ""; position: absolute; inset: auto -30px -40px auto; width: 120px; height: 120px;
+                   border-radius: 50%; background: var(--c); opacity: .35; filter: blur(20px); }
+    .stat .label { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
+    .stat .value { font-size: 1.75rem; font-weight: 700; margin-top: 6px; }
+    .stat .hint { font-size: .82rem; color: var(--muted); margin-top: 4px; white-space: nowrap;
+                  overflow: hidden; text-overflow: ellipsis; }
+
+    /* ---------- main grid ---------- */
+    .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
+    .panel { padding: 22px; }
+    .panel h2 { margin: 0 0 4px; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+    .panel .desc { color: var(--muted); font-size: .85rem; margin: 0 0 16px; }
+
+    /* chat */
+    .chat { height: 380px; overflow-y: auto; padding: 4px 6px 4px 0; display: flex; flex-direction: column; gap: 14px; }
+    .msg { max-width: 85%; padding: 12px 16px; border-radius: 18px; line-height: 1.45; animation: pop .35s ease;
+           white-space: pre-wrap; }
+    @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+    .msg.user { align-self: flex-end; border-bottom-right-radius: 6px;
+                background: linear-gradient(135deg, var(--violet), var(--pink)); box-shadow: 0 8px 24px rgba(255,95,162,.3); }
+    .msg.ai { align-self: flex-start; border-bottom-left-radius: 6px; background: rgba(255,255,255,.12);
+              border: 1px solid var(--glass-border); }
+    .msg.err { border-color: rgba(248,113,113,.6); background: rgba(248,113,113,.15); }
+    .msg .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; font-size: .75rem; color: var(--muted); }
+    .tool { padding: 3px 9px; border-radius: 999px; font-family: ui-monospace, Menlo, monospace; font-size: .74rem;
+            color: #0f0c29; background: linear-gradient(90deg, var(--cyan), var(--lime)); font-weight: 600; }
+    .typing { display: inline-flex; gap: 5px; }
+    .typing i { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); animation: bounce 1s infinite; }
+    .typing i:nth-child(2) { animation-delay: .15s; background: var(--violet); }
+    .typing i:nth-child(3) { animation-delay: .3s; background: var(--pink); }
+    @keyframes bounce { 0%, 80%, 100% { transform: translateY(0); opacity: .5; } 40% { transform: translateY(-6px); opacity: 1; } }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 12px; }
+    .chip { cursor: pointer; padding: 7px 12px; border-radius: 999px; font-size: .82rem; color: var(--text);
+            background: rgba(255,255,255,.06); border: 1px solid var(--glass-border); transition: .2s; }
+    .chip:hover { background: rgba(139,92,246,.35); border-color: var(--violet); transform: translateY(-2px); }
+
+    .ask { display: flex; gap: 10px; }
+    .ask input { flex: 1; padding: 14px 18px; border-radius: 16px; font: inherit; color: var(--text);
+                 background: rgba(0,0,0,.25); border: 1px solid var(--glass-border); outline: none; transition: .2s; }
+    .ask input:focus { border-color: var(--cyan); box-shadow: 0 0 0 4px rgba(34,211,238,.18); }
+    .ask input::placeholder { color: var(--muted); }
+    .btn { border: 0; cursor: pointer; padding: 0 24px; border-radius: 16px; font: inherit; font-weight: 700; color: white;
+           background: linear-gradient(135deg, var(--pink), var(--violet) 55%, var(--cyan));
+           background-size: 200% 100%; box-shadow: 0 10px 26px rgba(139,92,246,.45); transition: .3s; }
+    .btn:hover { background-position: 100% 0; transform: translateY(-1px); }
+    .btn:disabled { opacity: .55; cursor: wait; transform: none; }
+
+    /* chart */
+    .bars { display: flex; flex-direction: column; gap: 14px; }
+    .bar-row .top { display: flex; justify-content: space-between; font-size: .86rem; margin-bottom: 6px; }
+    .bar-row .top b { font-weight: 600; }
+    .bar-row .top span { color: var(--muted); }
+    .track { height: 12px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; position: relative; }
+    .fill { height: 100%; border-radius: 999px; width: 0; transition: width 1.1s cubic-bezier(.2,.8,.2,1);
+            background: linear-gradient(90deg, var(--c1), var(--c2)); box-shadow: 0 0 14px var(--c2); }
+    .crown { margin-left: 6px; }
+    .empty { color: var(--muted); font-size: .9rem; padding: 18px 0; }
+
+    /* how it works */
+    .flow { margin-top: 20px; padding: 22px; }
+    .steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 14px; }
+    .step { padding: 14px; border-radius: 16px; background: rgba(255,255,255,.05); border: 1px solid var(--glass-border);
+            text-align: center; transition: .35s; position: relative; }
+    .step .ic { font-size: 1.6rem; }
+    .step .t { font-weight: 700; margin-top: 6px; font-size: .92rem; }
+    .step .d { color: var(--muted); font-size: .76rem; margin-top: 4px; line-height: 1.35; }
+    .step.on { background: linear-gradient(160deg, rgba(139,92,246,.55), rgba(34,211,238,.35));
+               border-color: var(--cyan); transform: translateY(-4px); box-shadow: 0 12px 30px rgba(34,211,238,.35); }
+    .step:not(:last-child)::after { content: "➜"; position: absolute; right: -12px; top: 50%; transform: translateY(-50%);
+                                    color: var(--muted); font-size: .9rem; }
+
+    .login { display: flex; gap: 8px; align-items: center; }
+    .login input { width: 170px; padding: 8px 12px; border-radius: 12px; font: inherit; font-size: .85rem; color: var(--text);
+                   background: rgba(0,0,0,.25); border: 1px solid var(--glass-border); outline: none; }
+
+    footer { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 24px; line-height: 1.8; }
+    footer .copyright { font-size: .85rem; color: var(--text); }
+    footer .copyright b { background: linear-gradient(90deg, var(--pink), var(--amber), var(--cyan));
+                          -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+    @media (max-width: 900px) {
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .grid { grid-template-columns: 1fr; }
+      .steps { grid-template-columns: 1fr 1fr; }
+      .step::after { display: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="logo"><span>✨</span></div>
+      <div>
+        <h1>Goals &amp; Funds <span class="grad">AI Assistant</span></h1>
+        <div class="sub">Ask in plain English · a local LLM answers by calling MCP tools on your API</div>
+      </div>
+    </div>
+    <div class="pills">
+      <div class="pill"><span class="dot" id="apiDot"></span>Spring Boot API</div>
+      <div class="pill">🦙 Ollama · qwen2.5:3b</div>
+      <div class="pill">🔌 MCP · 6 tools</div>
+      <div class="login pill" title="Login (email + name), used to get a JWT">
+        👤 <input id="email" value="ann@example.com" aria-label="email">
+        <input id="name" value="Ann" aria-label="name" style="width:80px">
+      </div>
+    </div>
+  </header>
+
+  <!-- Summary cards, filled from /api/goals and /api/funds -->
+  <section class="stats">
+    <div class="stat glass" style="--c: var(--violet)">
+      <div class="label">🎯 Goals</div><div class="value" id="sGoals">–</div><div class="hint" id="sGoalsHint">&nbsp;</div>
+    </div>
+    <div class="stat glass" style="--c: var(--pink)">
+      <div class="label">🏆 Highest goal</div><div class="value" id="sTop">–</div><div class="hint" id="sTopHint">&nbsp;</div>
+    </div>
+    <div class="stat glass" style="--c: var(--cyan)">
+      <div class="label">💰 Total funded</div><div class="value" id="sFunded">–</div><div class="hint" id="sFundedHint">&nbsp;</div>
+    </div>
+    <div class="stat glass" style="--c: var(--lime)">
+      <div class="label">📈 Overall progress</div><div class="value" id="sProgress">–</div><div class="hint" id="sProgressHint">&nbsp;</div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <!-- Chat -->
+    <div class="panel glass">
+      <h2>💬 Ask your data</h2>
+      <p class="desc">The model picks an MCP tool, the API runs it, and the model writes the answer.</p>
+      <div class="chat" id="chat">
+        <div class="msg ai">Hi! I can look up and create goals and funds for you. Try a question below 👇</div>
+      </div>
+      <div class="chips" id="chips">
+        <button class="chip">🏆 Which goal has the highest amount?</button>
+        <button class="chip">💸 Which fund is the highest paid?</button>
+        <button class="chip">📋 List all my goals</button>
+        <button class="chip">➕ Create a goal called Bike for 600</button>
+      </div>
+      <form class="ask" id="askForm">
+        <input id="question" placeholder="Ask anything about your goals and funds…" autocomplete="off">
+        <button class="btn" id="askBtn" type="submit">Ask ✨</button>
+      </form>
+    </div>
+
+    <!-- Chart -->
+    <div class="panel glass">
+      <h2>📊 Goal progress</h2>
+      <p class="desc">Money funded towards each goal, compared with its target.</p>
+      <div class="bars" id="bars"><div class="empty">Loading…</div></div>
+    </div>
+  </section>
+
+  <!-- How it works: each step lights up while a question travels through the system -->
+  <section class="flow glass">
+    <h2 style="margin:0;font-size:1.05rem">⚙️ How it works <span class="sub" style="font-weight:400">· watch it light up when you ask</span></h2>
+    <div class="steps">
+      <div class="step" id="st0"><div class="ic">🖥️</div><div class="t">This page</div><div class="d">POST /api/ai/ask with your JWT</div></div>
+      <div class="step" id="st1"><div class="ic">🌱</div><div class="t">Spring AI</div><div class="d">ChatClient sends question + tool list</div></div>
+      <div class="step" id="st2"><div class="ic">🦙</div><div class="t">Ollama LLM</div><div class="d">decides: "call getHighestGoal"</div></div>
+      <div class="step" id="st3"><div class="ic">🔌</div><div class="t">MCP server</div><div class="d">tools/call on /mcp runs the tool</div></div>
+      <div class="step" id="st4"><div class="ic">🗄️</div><div class="t">Database</div><div class="d">service + repository return the data</div></div>
+    </div>
+  </section>
+
+  <footer>
+    <div>Built with Spring Boot · Spring AI · Model Context Protocol · Ollama — running 100% on your machine</div>
+    <div class="copyright">© <span id="year">2026</span> <b>AnnInTech</b> · All rights reserved.</div>
+  </footer>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const money = (n) => '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 });
+  const palette = [['#8b5cf6', '#22d3ee'], ['#ff5fa2', '#fbbf24'], ['#22d3ee', '#a3e635'],
+                   ['#fbbf24', '#ff5fa2'], ['#a3e635', '#22d3ee'], ['#8b5cf6', '#ff5fa2']];
+  let token = null;
+
+  // ---------- auth: register (idempotent) then login, to get a JWT ----------
+  async function login() {
+    const body = JSON.stringify({ email: $('email').value, name: $('name').value });
+    const headers = { 'Content-Type': 'application/json' };
+    await fetch('/api/auth/register', { method: 'POST', headers, body });
+    const res = await fetch('/api/auth/login', { method: 'POST', headers, body });
+    if (!res.ok) throw new Error('Login failed: ' + (await res.text()));
+    return (await res.json()).token;
+  }
+
+  async function api(path, options = {}) {
+    token = token || await login();
+    const res = await fetch(path, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token, ...(options.headers || {}) }
+    });
+    if (res.status === 401) { token = null; throw new Error('Session expired, please try again.'); }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
+  // ---------- dashboard: cards + progress chart from the plain REST endpoints ----------
+  async function loadDashboard() {
+    try {
+      const [goals, funds] = await Promise.all([api('/api/goals'), api('/api/funds')]);
+      $('apiDot').classList.remove('off');
+
+      const funded = {};                       // goal name -> money funded so far
+      funds.forEach(f => funded[f.fundGoalName] = (funded[f.fundGoalName] || 0) + Number(f.fundAmount));
+      const target = goals.reduce((s, g) => s + Number(g.goalAmount), 0);
+      const totalFunded = funds.reduce((s, f) => s + Number(f.fundAmount), 0);
+      const top = goals.reduce((a, g) => (!a || Number(g.goalAmount) > Number(a.goalAmount) ? g : a), null);
+      const topFund = funds.reduce((a, f) => (!a || Number(f.fundAmount) > Number(a.fundAmount) ? f : a), null);
+
+      $('sGoals').textContent = goals.length;
+      $('sGoalsHint').textContent = money(target) + ' in targets';
+      $('sTop').textContent = top ? money(top.goalAmount) : '–';
+      $('sTopHint').textContent = top ? top.goalName : 'no goals yet';
+      $('sFunded').textContent = money(totalFunded);
+      $('sFundedHint').textContent = topFund ? 'biggest: ' + money(topFund.fundAmount) + ' · ' + topFund.fundGoalName : 'no funds yet';
+      const pct = target ? Math.round(totalFunded / target * 100) : 0;
+      $('sProgress').textContent = pct + '%';
+      $('sProgressHint').textContent = 'of all targets funded';
+
+      const bars = $('bars');
+      if (!goals.length) { bars.innerHTML = '<div class="empty">No goals yet. Ask me to create one! ✨</div>'; return; }
+      bars.innerHTML = '';
+      [...goals].sort((a, b) => b.goalAmount - a.goalAmount).forEach((g, i) => {
+        const got = funded[g.goalName] || 0;
+        const p = Math.min(100, Math.round(got / g.goalAmount * 100));
+        const [c1, c2] = palette[i % palette.length];
+        const row = document.createElement('div');
+        row.className = 'bar-row';
+        row.innerHTML = `<div class="top"><b></b><span>${money(got)} / ${money(g.goalAmount)} · ${p}%</span></div>
+                         <div class="track"><div class="fill" style="--c1:${c1};--c2:${c2}"></div></div>`;
+        row.querySelector('b').textContent = g.goalName + (g === top ? ' 👑' : '');   // textContent: no HTML injection
+        bars.appendChild(row);
+        requestAnimationFrame(() => setTimeout(() => row.querySelector('.fill').style.width = Math.max(p, 2) + '%', 60 * i));
+      });
+    } catch (e) {
+      $('apiDot').classList.add('off');
+      $('bars').innerHTML = '<div class="empty">Could not load data: ' + e.message.replace(/</g, '&lt;') + '</div>';
+    }
+  }
+
+  // ---------- "How it works" animation ----------
+  let flowTimer = null;
+  function animateFlow() {
+    let i = 0;
+    clearInterval(flowTimer);
+    flowTimer = setInterval(() => {
+      document.querySelectorAll('.step').forEach((s, n) => s.classList.toggle('on', n === i % 5));
+      i++;
+    }, 450);
+  }
+  function stopFlow() {
+    clearInterval(flowTimer);
+    document.querySelectorAll('.step').forEach(s => s.classList.remove('on'));
+  }
+
+  // ---------- chat ----------
+  function bubble(cls, text) {
+    const el = document.createElement('div');
+    el.className = 'msg ' + cls;
+    el.textContent = text;
+    $('chat').appendChild(el);
+    $('chat').scrollTop = $('chat').scrollHeight;
+    return el;
+  }
+
+  async function ask(question) {
+    if (!question.trim()) return;
+    $('askBtn').disabled = true;
+    $('question').value = '';
+    bubble('user', question);
+    const thinking = bubble('ai', '');
+    thinking.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+    animateFlow();
+    const started = performance.now();
+    try {
+      const data = await api('/api/ai/ask', { method: 'POST', body: JSON.stringify({ question }) });
+      thinking.textContent = data.answer;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.append(data.toolsUsed.length ? '🔌 MCP tools:' : 'No tool called');
+      data.toolsUsed.forEach(t => { const s = document.createElement('span'); s.className = 'tool'; s.textContent = t; meta.append(s); });
+      meta.append('· ⏱ ' + ((performance.now() - started) / 1000).toFixed(1) + 's');
+      thinking.appendChild(meta);
+      loadDashboard();                       // a tool may have created a goal or fund
+    } catch (e) {
+      thinking.classList.add('err');
+      thinking.textContent = '⚠️ ' + e.message;
+    } finally {
+      stopFlow();
+      // light up the full path once more, to show the trip that happened
+      document.querySelectorAll('.step').forEach((s, n) => setTimeout(() => s.classList.add('on'), n * 120));
+      setTimeout(stopFlow, 1600);
+      $('askBtn').disabled = false;
+      $('chat').scrollTop = $('chat').scrollHeight;
+      $('question').focus();
+    }
+  }
+
+  $('askForm').addEventListener('submit', (e) => { e.preventDefault(); ask($('question').value); });
+  document.querySelectorAll('.chip').forEach(c =>
+    c.addEventListener('click', () => ask(c.textContent.replace(/^\S+\s/, ''))));   // drop the emoji
+  ['email', 'name'].forEach(id => $(id).addEventListener('change', () => { token = null; loadDashboard(); }));
+
+  $('year').textContent = new Date().getFullYear();   // copyright year stays current
+  loadDashboard();
+</script>
+</body>
+</html>

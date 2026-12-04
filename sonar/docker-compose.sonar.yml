@@ -1,0 +1,21 @@
+# A local SonarQube server, to see the same code-quality report the pipeline produces.
+#   docker compose -f sonar/docker-compose.sonar.yml up -d
+# Open http://localhost:9000 (first login admin/admin, it asks you to change it),
+# create a project "goals-funds-api", generate a token, then from the project root:
+#   mvn verify sonar:sonar -Dsonar.host.url=http://localhost:9000 -Dsonar.token=<token>
+services:
+  sonarqube:
+    image: sonarqube:community
+    ports:
+      - "9000:9000"
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"   # fine for a laptop, not for a real server
+    volumes:
+      - sonar_data:/opt/sonarqube/data
+      - sonar_extensions:/opt/sonarqube/extensions
+      - sonar_logs:/opt/sonarqube/logs
+
+volumes:
+  sonar_data:
+  sonar_extensions:
+  sonar_logs:

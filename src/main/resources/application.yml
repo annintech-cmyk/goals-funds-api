@@ -1,0 +1,68 @@
+# Main configuration. Every value can be overridden by an environment variable,
+# which is how Docker Compose and Kubernetes inject their own settings.
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: goals-funds-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/goalsdb}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jpa:
+    hibernate:
+      # "update" creates/changes tables automatically. Fine for learning;
+      # real projects use Flyway or Liquibase migrations instead.
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
+
+  # ---- AI: Spring AI settings -------------------------------------------------------------
+  ai:
+    ollama:
+      # Ollama runs on your machine and serves local models over HTTP on port 11434.
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        options:
+          # A small (~1.9 GB) model that supports tool calling. Pull it once: "ollama pull qwen2.5:3b".
+          model: ${OLLAMA_MODEL:qwen2.5:3b}
+          # 0 = always pick the most likely word: steady, repeatable answers about data.
+          temperature: 0.0
+    mcp:
+      server:
+        name: goals-funds-mcp
+        version: 1.0.0
+        # STATELESS: every MCP request stands alone (no server-side session), like our JWT REST API.
+        # That matters on Kubernetes, where 2 replicas share the traffic.
+        protocol: STATELESS
+        # The tools are exposed at POST /mcp (the default endpoint for streamable HTTP).
+    retry:
+      # If Ollama is down, fail fast with a clear 503 instead of retrying for a long time.
+      max-attempts: 2
+
+# JWT settings. The secret signs tokens (HMAC-SHA256) and must be at least 32 bytes.
+# Override JWT_SECRET everywhere except your own laptop.
+app:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-secret-change-me-please-32-bytes-min}
+    expiry-minutes: ${JWT_EXPIRY_MINUTES:60}
+
+  # Where our own MCP client finds the MCP server. By default: this app itself.
+  # ${local.server.port} is the port the web server really started on (set once it is running).
+  ai:
+    mcp-server-url: ${MCP_SERVER_URL:http://localhost:${local.server.port:8080}}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true   # adds /actuator/health/liveness and /readiness for Kubernetes
+
+logging:
+  level:
+    com.annintech.goalsfunds: INFO

@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.16</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.annintech</groupId>
+    <artifactId>goals-funds-api</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <name>goals-funds-api</name>
+    <!-- Who owns this project. Shows up in the jar's manifest and in generated Maven reports. -->
+    <organization>
+        <name>AnnInTech</name>
+    </organization>
+    <description>Learning project: Spring Boot microservice for users, goals and funds</description>
+
+    <properties>
+        <java.version>17</java.version>
+        <!-- Build output folder. The Claude hooks pass -Dbuild.dir=target/claude-... so they get a folder
+             that only Maven writes to (VS Code's Java extension rewrites target/classes on every save). -->
+        <build.dir>${project.basedir}/target</build.dir>
+        <jacoco.version>0.8.16</jacoco.version>
+        <!-- Spring AI: talks to LLMs (here a local Ollama model) and implements MCP (server + client).
+             1.1.x is the line that supports Spring Boot 3.5; Spring AI 2.x needs Spring Boot 4. -->
+        <spring-ai.version>1.1.8</spring-ai.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
+
+        <!-- SonarQube / SonarCloud settings. Host, token and organization come from the
+             CI pipeline (SONAR_HOST_URL, SONAR_TOKEN, SONAR_ORGANIZATION), never from here. -->
+        <sonar.projectKey>goals-funds-api</sonar.projectKey>
+        <sonar.projectName>Goals &amp; Funds API</sonar.projectName>
+        <sonar.java.source>17</sonar.java.source>
+        <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+        <!-- Entry point and plain data classes are not worth counting for coverage -->
+        <sonar.coverage.exclusions>**/GoalsFundsApplication.java,**/dto/**,**/entity/**</sonar.coverage.exclusions>
+    </properties>
+
+    <!-- The Spring AI "bill of materials": pins one matching version for every spring-ai-* jar,
+         so the AI dependencies below need no <version> of their own. -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!-- REST controllers, JSON, embedded Tomcat -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <!-- JPA / Hibernate: maps entities to database tables -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <!-- Bean validation (@NotBlank, @Email, @Positive ...) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <!-- /actuator/health, used by Docker and Kubernetes probes -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <!-- Spring Security: every request goes through a security filter chain -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <!-- Resource server: validates "Authorization: Bearer <JWT>" headers.
+             Also brings Nimbus JOSE, which we use to sign the tokens we issue. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+        <!-- AI part 1, MCP server: publishes our goal/fund operations as MCP "tools" at /mcp
+             (Streamable HTTP on Spring MVC), so any MCP client (our own, Claude, an IDE) can call them. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+        </dependency>
+        <!-- AI part 2, MCP client: no extra starter needed. The MCP Java SDK (McpClient, the HTTP transport)
+             and Spring AI's SyncMcpToolCallbackProvider already come with the server starter above.
+             We build the client ourselves in ai/GoalsMcpClient so every step is visible. -->
+        <!-- AI part 3, the model: a ChatModel / ChatClient that talks to Ollama on http://localhost:11434. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-ollama</artifactId>
+        </dependency>
+        <!-- PostgreSQL JDBC driver (the real database) -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- H2 in-memory database, only used by tests -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- JUnit 5, Mockito, MockMvc, AssertJ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- jwt() / with(...) helpers for MockMvc security tests -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <directory>${build.dir}</directory>
+        <pluginManagement>
+            <plugins>
+                <!-- "mvn sonar:sonar" uses this pinned version -->
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <!-- Tests. @{argLine} keeps the JaCoCo agent; the Byte Buddy flag lets Mockito
+                 mock classes on Java versions newer than it officially supports (harmless on 17). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>@{argLine} -Dnet.bytebuddy.experimental=true</argLine>
+                </configuration>
+            </plugin>
+            <!-- Code coverage: records which lines the tests run, writes
+                 target/site/jacoco/index.html (for people) and jacoco.xml (for SonarQube). -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals><goal>prepare-agent</goal></goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals><goal>report</goal></goals>
+                    </execution>
+                    <!-- Fails "mvn verify" if line coverage drops below 70% -->
+                    <execution>
+                        <id>check</id>
+                        <phase>verify</phase>
+                        <goals><goal>check</goal></goals>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/GoalsFundsApplication.class</exclude>
+                            </excludes>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.70</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

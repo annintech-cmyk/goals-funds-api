@@ -1,0 +1,28 @@
+# Build output (Maven, including the Claude hook folders target/claude-*)
+target/
+
+# IDEs and OS files
+*.iml
+.idea/
+.vscode/
+.DS_Store
+
+# Logs and local databases
+*.log
+*.mv.db
+*.trace.db
+
+# Local secrets and machine-specific settings: never commit these
+.env
+.env.*
+*.pem
+*.key
+.claude/settings.local.json
+.codex/hooks.json
+# Scratch files from the VS Code "Java upgrade" tool
+.github/modernize/
+
+# Python virtual environments (used by demo/record_demo.py)
+.venv/
+venv/
+__pycache__/

@@ -1,0 +1,72 @@
+# ASYNCHRONOUS WORK IN KUBERNETES
+#
+# Inside the app, @Async runs work on a background thread (see FundNotificationListener).
+# Kubernetes has its own way to run work outside the request/response cycle:
+#
+#   Job     = run a container once, until it finishes (retried if it fails).
+#   CronJob = create a Job on a schedule, like Linux cron.
+#
+# Both run separately from the API pods and call it over HTTP through the Service,
+# so the API never waits for them. That is what makes them asynchronous.
+
+# One-off Job: seed some sample data once after deploying.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed-sample-data
+  namespace: goals-funds
+spec:
+  backoffLimit: 4            # retry up to 4 times (e.g. while the API is still starting)
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: seed
+          image: curlimages/curl:8.10.1
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              API=http://goals-funds-api:8080
+              curl -sf -X POST $API/api/auth/register -H 'Content-Type: application/json' \
+                -d '{"email":"demo@example.com","name":"Demo"}'
+              # Log in and pull the JWT out of the JSON (the curl image has no jq, so sed)
+              TOKEN=$(curl -sf -X POST $API/api/auth/login -H 'Content-Type: application/json' \
+                -d '{"email":"demo@example.com","name":"Demo"}' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+              curl -sf -X POST $API/api/goals -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+                -d '{"goalName":"Laptop","goalAmount":1500}'
+              curl -sf -X POST $API/api/funds -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+                -d '{"fundGoalName":"Laptop","fundAmount":250}'
+              echo "Seed done"
+---
+# Scheduled CronJob: every 5 minutes, fetch all funds and log a report.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: funds-report
+  namespace: goals-funds
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid   # never run two reports at the same time
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: report
+              image: curlimages/curl:8.10.1
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -e
+                  API=http://goals-funds-api:8080
+                  BODY='{"email":"demo@example.com","name":"Demo"}'
+                  curl -sf -X POST $API/api/auth/register -H 'Content-Type: application/json' -d "$BODY" > /dev/null
+                  TOKEN=$(curl -sf -X POST $API/api/auth/login -H 'Content-Type: application/json' -d "$BODY" \
+                    | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+                  echo "Funds report at $(date)"
+                  curl -sf -H "Authorization: Bearer $TOKEN" $API/api/funds

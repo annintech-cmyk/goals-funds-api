@@ -1,0 +1,35 @@
+# Runs PostgreSQL and the API together:  docker compose up --build
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: goalsdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d goalsdb"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # "postgres" is the service name above; Docker's network resolves it.
+      DB_URL: jdbc:postgresql://postgres:5432/goalsdb
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      JWT_SECRET: compose-demo-jwt-secret-change-me-32-bytes   # signs login tokens
+      # The AI assistant uses Ollama running on your Mac (not in Docker); host.docker.internal is the Mac.
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

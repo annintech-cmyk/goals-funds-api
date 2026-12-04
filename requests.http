@@ -1,0 +1,96 @@
+### Sample requests. Open in IntelliJ (HTTP Client) or VS Code (REST Client) and click "Send".
+@base = http://localhost:8080
+
+### Register a user (email + name only)
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{"email": "ann@example.com", "name": "Ann"}
+
+### Login: returns a JWT. In IntelliJ the script below saves it as {{token}} for the next requests.
+# In VS Code REST Client, the named request lets you use {{login.response.body.token}} instead.
+# @name login
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{"email": "ann@example.com", "name": "Ann"}
+
+> {% client.global.set("token", response.body.token); %}
+
+### Without a token, protected endpoints return 401
+GET {{base}}/api/goals
+
+### Create a goal
+POST {{base}}/api/goals
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"goalName": "Laptop", "goalAmount": 1500.00}
+
+### List goals
+GET {{base}}/api/goals
+Authorization: Bearer {{token}}
+
+### Get one goal
+GET {{base}}/api/goals/1
+Authorization: Bearer {{token}}
+
+### Update a goal
+PUT {{base}}/api/goals/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"goalName": "Gaming laptop", "goalAmount": 2000.00}
+
+### Delete a goal
+DELETE {{base}}/api/goals/1
+Authorization: Bearer {{token}}
+
+### Create a fund (watch the app log: the async notification prints 2 seconds later)
+POST {{base}}/api/funds
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"fundGoalName": "Laptop", "fundAmount": 250.00}
+
+### List funds
+GET {{base}}/api/funds
+Authorization: Bearer {{token}}
+
+### Get one fund
+GET {{base}}/api/funds/1
+Authorization: Bearer {{token}}
+
+### Update a fund
+PUT {{base}}/api/funds/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"fundGoalName": "Laptop", "fundAmount": 300.00}
+
+### Delete a fund
+DELETE {{base}}/api/funds/1
+Authorization: Bearer {{token}}
+
+### Ask the AI assistant (needs Ollama running with qwen2.5:3b, see README section 8)
+POST {{base}}/api/ai/ask
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"question": "Which goal has the highest amount?"}
+
+### MCP server: list the tools (this is what an MCP client sends; the model never sees raw JSON-RPC)
+POST {{base}}/mcp
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+
+### MCP server: call one tool directly
+POST {{base}}/mcp
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "getHighestGoal", "arguments": {}}}

@@ -1,0 +1,25 @@
+# Test configuration: replaces the main application.yml during "mvn test",
+# so tests run against an in-memory H2 database and need no PostgreSQL.
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+  # Same MCP server mode as the main application.yml (this file replaces it during tests).
+  # No Ollama settings: tests never call a real model.
+  ai:
+    mcp:
+      server:
+        protocol: STATELESS
+
+app:
+  jwt:
+    secret: test-secret-for-unit-tests-only-32-bytes-min
+    expiry-minutes: 60
+  ai:
+    mcp-server-url: http://localhost:${local.server.port:8080}
