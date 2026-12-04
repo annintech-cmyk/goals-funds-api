@@ -14,6 +14,13 @@ A small microservice built with **Java 17, Maven and Spring Boot 3**. It shows:
 - **Docker**, **Docker Compose** and **Kubernetes** (including a Job and a CronJob).
 - A **CI/CD pipeline** (GitHub Actions): tests + coverage, **SonarQube** quality gate, Docker image smoke test + vulnerability scan, push to GHCR, optional Kubernetes deploy.
 
+### Demo
+
+![Goals & Funds AI Assistant](demo/screenshots/05-create-goal.png)
+
+Ask "which goal has the highest amount?" and a local LLM answers by calling the API's MCP tools.
+See [all demo screenshots, step by step](demo/README.md) or watch the [46-second video](demo/goals-funds-ai-demo.mp4).
+
 ---
 
 ## 1. Project structure
